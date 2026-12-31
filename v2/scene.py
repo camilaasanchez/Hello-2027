@@ -42,9 +42,9 @@ class Layout:
         return self.height // CELL_H
 
 
-REELS = Layout(HEIGHT, 0, 752, 1083, 357, 1185, 1.0)
+REELS = Layout(HEIGHT, 0, 752, 1083, 357, 1194, 1.0)
 FEED = Layout(
-    1350, -228, 501, 785, 314, 875, 0.74,
+    1350, -228, 501, 785, 314, 884, 0.74,
     (406, 395, 1014, 327, 936, 404, 1005, 375, 1035, 372, 557, 1010),
 )
 
@@ -190,15 +190,20 @@ class Exposure:
                                               year[i - 2 * SOURCE_W], year[i + 2 * SOURCE_W]) / 255)
                     self.year.append((i * 4, x, y, strength, rim))
 
-        text, size = "Hello,", 78
-        x = (WIDTH - len(text) * raster.advance(size)) / 2
-        caption = grid_mask(mask(raster, text, x, layout.hello_baseline, size), layout.rows)
+        self.hello_cells = self._caption_cells(raster, layout, "Hello,", layout.hello_baseline, 78)
+        self.signature_cells = self._caption_cells(
+            raster, layout, "@techwithcamila", layout.signature_baseline, 77,
+        )
 
         rng = Random(2041)
         self.grain = [rng.random() for _ in range(SOURCE_W * layout.raster_height)]
         self.veins = atmosphere_noise(731, 19, layout.raster_height)
-        self.caption_cells = [(index, coverage) for index, coverage in enumerate(caption)
-                              if coverage > 0]
+
+    @staticmethod
+    def _caption_cells(raster, layout, text, baseline, size):
+        x = (WIDTH - len(text) * raster.advance(size)) / 2
+        coverage = grid_mask(mask(raster, text, x, baseline, size), layout.rows)
+        return {index: strength for index, strength in enumerate(coverage) if strength > 0}
 
     def light(self, pixels, time):
         if time < 6.44:
@@ -221,14 +226,18 @@ class Exposure:
             pixels[i + 1] = int(pixels[i + 1] * keep + green * painted)
             pixels[i + 2] = int(pixels[i + 2] * keep + red * painted)
 
-    def caption(self, pixels, time):
-        for index, strength in self.caption_cells:
+    def captions(self, pixels, time):
+        self._light_caption(pixels, time, self.hello_cells, 6.57, 7.20, (244, 209, 255))
+        self._light_caption(pixels, time, self.signature_cells, SIGNATURE_AT, 6.46, (249, 219, 248))
+
+    @staticmethod
+    def _light_caption(pixels, time, cells, start, end, tone):
+        for index, strength in cells.items():
             row, col = divmod(index, COLS)
             delay = abs(col - COLS / 2) * 0.0035
-            mix = smooth(6.57 + delay, 7.20 + delay, time)
+            mix = smooth(start + delay, end + delay, time)
             if mix <= 0:
                 continue
-            tone = (244, 209, 255)
             alpha = min(1, strength * 1.34) * mix * 0.91
             for y in range(row * 4, row * 4 + 4):
                 i = (y * SOURCE_W + col * 3) * 4
@@ -320,12 +329,13 @@ class FireworkField:
 class AsciiProjection:
     """Cada célula preserva a cor amostrada e recebe um glifo pela luminância."""
 
-    def __init__(self, canvas, signature_width, layout):
+    def __init__(self, canvas, layout, signature_cells):
         self.canvas = canvas
         size = 16
         self.font, glyphs = canvas._font(size, True)
         self.ramp = [(ct.c_uint16 * 1)(glyphs[ord(char) - 32]) for char in RAMP]
         self.cells = []
+        rng = Random(2027)
         reveal_center = 965 * layout.height / HEIGHT
         reveal_radius = 1180 * layout.height / HEIGHT
         for row in range(layout.rows):
@@ -338,25 +348,22 @@ class AsciiProjection:
                 glyph = Point(x + (CELL_W - canvas.advance(size)) / 2,
                               layout.height - y - CELL_H * 0.84)
                 arrival = ((x - 540) / 760)**2 + ((y - reveal_center) / reveal_radius)**2
-                # A área central fica livre, com uma transição suave só na borda externa.
-                horizontal = abs(x + CELL_W / 2 - 540)
-                vertical = abs(y + CELL_H / 2 - (layout.signature_baseline - 13))
-                half_width = signature_width / 2 + 30
-                keep_clear = (1 - smooth(half_width, half_width + 54, horizontal)) * (
-                    1 - smooth(39, 70, vertical))
-                self.cells.append((offsets, glyph, arrival, keep_clear))
+                # Alguns glifos da assinatura variam na rampa sem deslocar seus traços.
+                shift = 0
+                if signature_cells.get(row * COLS + col, 0) >= 0.20 and rng.random() < 0.18:
+                    shift = rng.choice((-1, 1))
+                scramble_at = SIGNATURE_AT + abs(col - COLS / 2) * 0.0035 + 0.18
+                self.cells.append((offsets, glyph, arrival, shift, scramble_at))
 
     def draw(self, pixels, time, opacity):
         canvas = self.canvas
         progress = smooth(SCENE_AT, FULL_SCENE, time)
         divider = 12 * 255
-        clearance = smooth(SIGNATURE_AT - 0.22, SIGNATURE_AT, time)
-        for offsets, glyph, arrival, keep_clear in self.cells:
+        for offsets, glyph, arrival, shift, scramble_at in self.cells:
             if opacity < 1:
                 local = smooth(arrival * 0.50, 0.48 + arrival * 0.45, progress)
             else:
                 local = 1
-            local *= 1 - clearance * keep_clear
             if local <= 0:
                 continue
 
@@ -378,6 +385,8 @@ class AsciiProjection:
             if brightness < 11:
                 continue
             index = min(len(self.ramp) - 1, int((brightness - 10) * 0.103))
+            if shift and time >= scramble_at:
+                index += shift if 0 <= index + shift < len(self.ramp) else -shift
             red = red * 0.64 + peak_rgb[0] * 4.32
             green = green * 0.64 + peak_rgb[1] * 4.32
             blue = blue * 0.64 + peak_rgb[2] * 4.32
@@ -403,5 +412,5 @@ class Scene:
         raster.pixels[:] = self.sky
         self.fireworks.draw(raster, time)
         self.exposure.light(raster.pixels, time)
-        self.exposure.caption(raster.pixels, time)
+        self.exposure.captions(raster.pixels, time)
         projection.draw(raster.pixels, time, smooth(SCENE_AT, FULL_SCENE, time))

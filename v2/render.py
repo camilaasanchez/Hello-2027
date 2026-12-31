@@ -15,8 +15,7 @@ sys.path.insert(0, str(ROOT))
 from animation import Animation as Editor, Canvas, bind
 from config import BACKGROUND, FPS, FRAME_COUNT, PREVIEW_SCALE, WIDTH, RenderSize, smooth
 from main import OUTPUT, build_encoder
-from scene import AsciiProjection, FEED, FULL_SCENE, REELS, SCENE_AT, SIGNATURE_AT, Scene
-from signature import Signature
+from scene import AsciiProjection, FEED, FULL_SCENE, REELS, SCENE_AT, Scene
 
 KEY_TIMES = (2.4, 5.12, 6.20, 6.75, 7.45, 8.35, 9.16, 9.90)
 
@@ -26,8 +25,7 @@ class Reel:
         self.layout = layout
         self.canvas = Canvas(size)
         self.scene = Scene(layout)
-        self.signature = Signature(self.canvas, layout.signature_baseline)
-        self.projection = AsciiProjection(self.canvas, self.signature.width, layout)
+        self.projection = AsciiProjection(self.canvas, layout, self.scene.exposure.signature_cells)
         cg = ct.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
         self.set_alpha = bind(cg, "CGContextSetAlpha", None, ct.c_void_p, ct.c_double)
         self.translate = bind(cg, "CGContextTranslateCTM", None, ct.c_void_p,
@@ -35,7 +33,6 @@ class Reel:
 
     def close(self):
         self.scene.close()
-        self.signature.close()
         self.canvas.close()
 
     def draw(self, time):
@@ -55,8 +52,6 @@ class Reel:
             self.set_alpha(canvas._ctx, 1)
         if time >= SCENE_AT:
             self.scene.draw(self.projection, time)
-        if time >= SIGNATURE_AT:
-            self.signature.draw()
         return canvas.pixels
 
 
@@ -123,10 +118,10 @@ def main():
         return
 
     exports = {
-        "reels": (REELS, 1, "hello_2027_reels.mp4"),
-        "feed": (FEED, 1, "hello_2027_feed.mp4"),
-        "preview": (REELS, PREVIEW_SCALE, "hello-2027-v2-assinatura-preview.mp4"),
-        "final": (REELS, 1, "hello-2027-v2-assinatura.mp4"),
+        "reels": (REELS, 1, "hello-2027-v2-assinatura-ascii-reels-9x16.mp4"),
+        "feed": (FEED, 1, "hello-2027-v2-assinatura-ascii-x-linkedin-4x5.mp4"),
+        "preview": (REELS, PREVIEW_SCALE, "hello-2027-v2-assinatura-ascii-preview.mp4"),
+        "final": (REELS, 1, "hello-2027-v2-assinatura-ascii-reels-9x16.mp4"),
     }
     modes = ("reels", "feed") if args.mode == "all" else (args.mode,)
     OUTPUT.mkdir(exist_ok=True)
