@@ -18,6 +18,8 @@ RAMP = "li71JYCX80QWBM"
 FIRE_COLORS = (LILAC, LAVENDER, PINK, MAGENTA, "#9E69EA", "#E0B8F7", "#F8D9EE")
 SCENE_AT = 5.25
 FULL_SCENE = 5.97
+SIGNATURE_AT = 5.98
+SIGNATURE_BASELINE = 1185
 
 # Tempo, centro, velocidade de expansão, intensidade e quantidade de raios.
 SHELLS = (
@@ -157,20 +159,15 @@ class Exposure:
                                               year[i - 2 * SOURCE_W], year[i + 2 * SOURCE_W]) / 255)
                     self.year.append((i * 4, x, y, strength, rim))
 
-        captions = []
-        for text, baseline, size in (("Hello,", 752, 78), ("@techwithcamila", 1194, 77)):
-            x = (1080 - len(text) * raster.advance(size)) / 2
-            captions.append(grid_mask(mask(raster, text, x, baseline, size)))
+        text, size = "Hello,", 78
+        x = (1080 - len(text) * raster.advance(size)) / 2
+        caption = grid_mask(mask(raster, text, x, 752, size))
 
         rng = Random(2041)
         self.grain = [rng.random() for _ in range(SOURCE_W * SOURCE_H)]
         self.veins = atmosphere_noise(731, 19)
-        self.caption_cells = [
-            (index, coverage, line)
-            for line, caption in enumerate(captions)
-            for index, coverage in enumerate(caption)
-            if coverage > 0
-        ]
+        self.caption_cells = [(index, coverage) for index, coverage in enumerate(caption)
+                              if coverage > 0]
 
     def light(self, pixels, time):
         if time < 6.44:
@@ -193,15 +190,14 @@ class Exposure:
             pixels[i + 1] = int(pixels[i + 1] * keep + green * painted)
             pixels[i + 2] = int(pixels[i + 2] * keep + red * painted)
 
-    def captions(self, pixels, time):
-        for index, strength, line in self.caption_cells:
+    def caption(self, pixels, time):
+        for index, strength in self.caption_cells:
             row, col = divmod(index, COLS)
             delay = abs(col - COLS / 2) * 0.0035
-            mix = smooth(6.57 + delay, 7.20 + delay, time) if line == 0 else smooth(
-                5.98 + delay, 6.46 + delay, time)
+            mix = smooth(6.57 + delay, 7.20 + delay, time)
             if mix <= 0:
                 continue
-            tone = (244, 209, 255) if line == 0 else (249, 219, 248)
+            tone = (244, 209, 255)
             alpha = min(1, strength * 1.34) * mix * 0.91
             for y in range(row * 4, row * 4 + 4):
                 i = (y * SOURCE_W + col * 3) * 4
@@ -290,7 +286,7 @@ class FireworkField:
 class AsciiProjection:
     """Cada célula preserva a cor amostrada e recebe um glifo pela luminância."""
 
-    def __init__(self, canvas):
+    def __init__(self, canvas, signature_width):
         self.canvas = canvas
         size = 16
         self.font, glyphs = canvas._font(size, True)
@@ -306,19 +302,27 @@ class AsciiProjection:
                 glyph = Point(x + (CELL_W - canvas.advance(size)) / 2,
                               1920 - y - CELL_H * 0.84)
                 arrival = ((x - 540) / 760)**2 + ((y - 965) / 1180)**2
-                self.cells.append((offsets, glyph, arrival))
+                # A área central fica livre, com uma transição suave só na borda externa.
+                horizontal = abs(x + CELL_W / 2 - 540)
+                vertical = abs(y + CELL_H / 2 - (SIGNATURE_BASELINE - 13))
+                half_width = signature_width / 2 + 30
+                keep_clear = (1 - smooth(half_width, half_width + 54, horizontal)) * (
+                    1 - smooth(39, 70, vertical))
+                self.cells.append((offsets, glyph, arrival, keep_clear))
 
     def draw(self, pixels, time, opacity):
         canvas = self.canvas
         progress = smooth(SCENE_AT, FULL_SCENE, time)
         divider = 12 * 255
-        for offsets, glyph, arrival in self.cells:
+        clearance = smooth(SIGNATURE_AT - 0.22, SIGNATURE_AT, time)
+        for offsets, glyph, arrival, keep_clear in self.cells:
             if opacity < 1:
                 local = smooth(arrival * 0.50, 0.48 + arrival * 0.45, progress)
-                if local <= 0:
-                    continue
             else:
                 local = 1
+            local *= 1 - clearance * keep_clear
+            if local <= 0:
+                continue
 
             red = green = blue = peak = 0
             peak_rgb = (0, 0, 0)
@@ -363,5 +367,5 @@ class Scene:
         raster.pixels[:] = self.sky
         self.fireworks.draw(raster, time)
         self.exposure.light(raster.pixels, time)
-        self.exposure.captions(raster.pixels, time)
+        self.exposure.caption(raster.pixels, time)
         projection.draw(raster.pixels, time, smooth(SCENE_AT, FULL_SCENE, time))

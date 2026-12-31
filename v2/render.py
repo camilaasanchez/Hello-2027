@@ -14,7 +14,8 @@ sys.path.insert(0, str(ROOT))
 from animation import Animation as Editor, Canvas, bind
 from config import BACKGROUND, FPS, FRAME_COUNT, PREVIEW_SCALE, RenderSize, smooth
 from main import build_encoder
-from scene import AsciiProjection, FULL_SCENE, SCENE_AT, Scene
+from scene import AsciiProjection, FULL_SCENE, SCENE_AT, SIGNATURE_AT, Scene
+from signature import Signature
 
 OUTPUT = ROOT / "output"
 KEY_TIMES = (2.4, 5.12, 6.20, 6.75, 7.45, 8.35, 9.16, 9.90)
@@ -24,12 +25,14 @@ class Reel:
     def __init__(self, size):
         self.canvas = Canvas(size)
         self.scene = Scene()
-        self.projection = AsciiProjection(self.canvas)
+        self.signature = Signature(self.canvas)
+        self.projection = AsciiProjection(self.canvas, self.signature.width)
         cg = ct.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
         self.set_alpha = bind(cg, "CGContextSetAlpha", None, ct.c_void_p, ct.c_double)
 
     def close(self):
         self.scene.close()
+        self.signature.close()
         self.canvas.close()
 
     def draw(self, time):
@@ -44,6 +47,8 @@ class Reel:
             self.set_alpha(canvas._ctx, 1)
         if time >= SCENE_AT:
             self.scene.draw(self.projection, time)
+        if time >= SIGNATURE_AT:
+            self.signature.draw()
         return canvas.pixels
 
 
@@ -109,8 +114,8 @@ def main():
     with TemporaryDirectory(prefix="hello-2027-v2-") as scratch:
         encoder = build_encoder(Path(scratch))
         for mode, scale, filename in (
-            ("preview", PREVIEW_SCALE, "hello-2027-v2-preview.mp4"),
-            ("final", 1, "hello-2027-v2.mp4"),
+            ("preview", PREVIEW_SCALE, "hello-2027-v2-assinatura-preview.mp4"),
+            ("final", 1, "hello-2027-v2-assinatura.mp4"),
         ):
             if args.mode in ("all", mode):
                 size = RenderSize(scale)
