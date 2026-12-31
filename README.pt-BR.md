@@ -54,7 +54,7 @@ Cada quadro é gerado programaticamente.
 
 <div align="center">
 
-![Animação Hello, 2027! com fogos coloridos em ASCII](output/hello-2027-v2-preview.gif)
+![Animação Hello, 2027! com fogos coloridos em ASCII](assets/hello-2027-v2-preview.gif)
 
 </div>
 

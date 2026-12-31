@@ -2,3 +2,4 @@ output/
 *.mp4
 *.mov
 *.gif
+!/assets/hello-2027-v2-preview.gif

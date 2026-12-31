@@ -52,7 +52,7 @@ Every frame is generated programmatically.
 
 <div align="center">
 
-![Hello, 2027! animation with colorful ASCII fireworks](output/hello-2027-v2-preview.gif)
+![Hello, 2027! animation with colorful ASCII fireworks](assets/hello-2027-v2-preview.gif)
 
 </div>
 
