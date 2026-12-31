@@ -6,7 +6,7 @@ A cena passa por um bitmap intermediário de 360 × 640 e por uma malha monoespa
 
 ## Arquivos
 
-- [Prévia com assinatura revisada · 540 × 960](../output/hello-2027-v2-assinatura-preview.mp4)
+- [Prévia arquivada com assinatura revisada · 540 × 960](../output/archive/hello-2027-v2-assinatura-preview.mp4)
 - [Vídeo V2 anterior · 1080 × 1920](../output/hello-2027-v2.mp4)
 - [Prévia V2 anterior · 540 × 960](../output/hello-2027-v2-preview.mp4)
 
