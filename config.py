@@ -45,6 +45,7 @@ def blink(time, start, interval=0.47):
 @dataclass(frozen=True)
 class RenderSize:
     scale: float
+    logical_height: int = HEIGHT
 
     @property
     def width(self):
@@ -52,4 +53,4 @@ class RenderSize:
 
     @property
     def height(self):
-        return round(HEIGHT * self.scale)
+        return round(self.logical_height * self.scale)

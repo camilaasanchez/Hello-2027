@@ -4,7 +4,7 @@ import ctypes as ct
 from functools import lru_cache
 
 from config import (
-    BACKGROUND, BORDER, CODE_X, CODE_Y, DEEP_PURPLE, FIREWORKS_AT, HEIGHT,
+    BACKGROUND, BORDER, CODE_X, CODE_Y, DEEP_PURPLE, FIREWORKS_AT,
     LAVENDER, LILAC, MAGENTA, MUTED, OUTPUT_AT, PANEL, PINK, RUN_AT,
     SETTLED_AT, TEXT, TITLE_BAR, VIOLET, WIDTH, blink, smooth,
 )
@@ -34,6 +34,7 @@ class Canvas:
     """Adaptador mínimo do CoreGraphics/CoreText com coordenadas do vídeo."""
 
     def __init__(self, size):
+        self.height = size.logical_height
         cg, core_text, cf = [
             ct.CDLL(f"/System/Library/Frameworks/{name}.framework/{name}")
             for name in ("CoreGraphics", "CoreText", "CoreFoundation")
@@ -72,7 +73,7 @@ class Canvas:
                             ct.POINTER(Point), ct.c_size_t, ptr)
         bind(cg, "CGContextScaleCTM", None, ptr, scalar, scalar)(self._ctx, size.scale, size.scale)
         self._fonts = {}
-        self.rect(0, 0, WIDTH, HEIGHT, BACKGROUND)
+        self.rect(0, 0, WIDTH, self.height, BACKGROUND)
         self.glow(230, 608, 640, DEEP_PURPLE, 0.13, rgb)
         self.glow(858, 1132, 780, MAGENTA, 0.075, rgb)
         self._release(rgb)
@@ -91,16 +92,16 @@ class Canvas:
         stops = (ct.c_double * 3)(0, 0.40, 1)
         components = (ct.c_double * 12)(r, g, b, alpha, r, g, b, alpha * 0.45, r, g, b, 0)
         gradient = self._gradient(rgb, components, stops, 3)
-        point = Point(x, HEIGHT - y)
+        point = Point(x, self.height - y)
         self._draw_gradient(self._ctx, gradient, point, 0, point, radius, 0)
         self._release(gradient)
 
     def rect(self, x, y, width, height, color, alpha=1):
         self._fill(self._ctx, *rgb_values(color), alpha)
-        self._rect(self._ctx, Rect(Point(x, HEIGHT - y - height), Size(width, height)))
+        self._rect(self._ctx, Rect(Point(x, self.height - y - height), Size(width, height)))
 
     def rounded(self, x, y, width, height, radius, color, alpha=1, stroke=False):
-        bounds = Rect(Point(x, HEIGHT - y - height), Size(width, height))
+        bounds = Rect(Point(x, self.height - y - height), Size(width, height))
         path = self._rounded_path(bounds, radius, radius, None)
         self._add_path(self._ctx, path)
         if stroke:
@@ -134,7 +135,7 @@ class Canvas:
         font, glyph_map = self._font(size, bold)
         glyphs = (ct.c_uint16 * len(string))(*(glyph_map[ord(char) - 32] for char in string))
         stride = self.advance(size) + tracking
-        positions = (Point * len(string))(*(Point(x + i * stride, HEIGHT - y)
+        positions = (Point * len(string))(*(Point(x + i * stride, self.height - y)
                                             for i in range(len(string))))
         self._fill(self._ctx, *rgb_values(color), alpha)
         self._glyphs(font, glyphs, positions, len(string), self._ctx)

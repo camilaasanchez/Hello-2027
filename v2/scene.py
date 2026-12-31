@@ -1,25 +1,52 @@
 """Cena luminosa procedural e conversão colorida para uma grade ASCII."""
 
 import ctypes as ct
+from dataclasses import dataclass
 from functools import lru_cache
 from math import cos, exp, expm1, pi, sin
 from random import Random
 
 from animation import Canvas, Point, bind
 from config import (
-    LAVENDER, LILAC, MAGENTA, PINK, VIOLET, RenderSize, smooth,
+    HEIGHT, LAVENDER, LILAC, MAGENTA, PINK, VIOLET, WIDTH, RenderSize, smooth,
 )
 
-COLS, ROWS = 120, 160
+COLS = 120
 CELL_W, CELL_H = 9, 12
-SOURCE_W, SOURCE_H = 360, 640
+SOURCE_W = WIDTH // 3
 # A rampa alterna glifos com áreas de tinta crescentes em Menlo Bold.
 RAMP = "li71JYCX80QWBM"
 FIRE_COLORS = (LILAC, LAVENDER, PINK, MAGENTA, "#9E69EA", "#E0B8F7", "#F8D9EE")
 SCENE_AT = 5.25
 FULL_SCENE = 5.97
 SIGNATURE_AT = 5.98
-SIGNATURE_BASELINE = 1185
+
+
+@dataclass(frozen=True)
+class Layout:
+    height: int
+    editor_offset: int
+    hello_baseline: int
+    year_baseline: int
+    year_size: int
+    signature_baseline: int
+    firework_scale: float
+    shell_heights: tuple = ()
+
+    @property
+    def raster_height(self):
+        return self.height // 3
+
+    @property
+    def rows(self):
+        return self.height // CELL_H
+
+
+REELS = Layout(HEIGHT, 0, 752, 1083, 357, 1185, 1.0)
+FEED = Layout(
+    1350, -228, 501, 785, 314, 875, 0.74,
+    (406, 395, 1014, 327, 936, 404, 1005, 375, 1035, 372, 557, 1010),
+)
 
 # Tempo, centro, velocidade de expansão, intensidade e quantidade de raios.
 SHELLS = (
@@ -39,16 +66,16 @@ SHELLS = (
 
 
 @lru_cache(maxsize=64)
-def atmosphere_noise(seed, step):
+def atmosphere_noise(seed, step, height):
     """Campo de ruído com interpolação suave amostrado em resolução de cena."""
     rng = Random(seed)
     field = [
         [rng.random() for _ in range(SOURCE_W // step + 2)]
-        for _ in range(SOURCE_H // step + 2)
+        for _ in range(height // step + 2)
     ]
     xs = [(x // step, smooth(0, step, x % step)) for x in range(SOURCE_W)]
     values = []
-    for y in range(SOURCE_H):
+    for y in range(height):
         row, v = y // step, smooth(0, step, y % step)
         a, b = field[row], field[row + 1]
         blend = [top * (1 - v) + bottom * v for top, bottom in zip(a, b)]
@@ -59,8 +86,8 @@ def atmosphere_noise(seed, step):
 class Raster(Canvas):
     """Bitmap intermediário independente da resolução escolhida para o MP4."""
 
-    def __init__(self):
-        super().__init__(RenderSize(1 / 3))
+    def __init__(self, layout):
+        super().__init__(RenderSize(1 / 3, layout.height))
         cg = ct.CDLL("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics")
         ptr = ct.c_void_p
         self._blend_mode = bind(cg, "CGContextSetBlendMode", None, ptr, ct.c_int)
@@ -86,9 +113,11 @@ class Raster(Canvas):
         self.glow(x, y, spread, color, alpha, self._rgb)
 
 
-def make_sky(raster):
+def make_sky(raster, layout):
     """Nuvens iluminadas em vários planos, com granulação procedural."""
-    noise = [atmosphere_noise(seed, step) for seed, step in ((101, 75), (202, 30), (303, 10))]
+    height = layout.raster_height
+    noise = [atmosphere_noise(seed, step, height)
+             for seed, step in ((101, 75), (202, 30), (303, 10))]
     rng = Random(2027)
     result = bytearray(len(raster.pixels))
     clouds = (
@@ -101,10 +130,11 @@ def make_sky(raster):
     )
     kernels = [
         ([exp(-((x * 3 - cx) / sx)**2) for x in range(SOURCE_W)],
-         [exp(-((y * 3 - cy) / sy)**2) for y in range(SOURCE_H)], opacity, tint)
+         [exp(-((y * 3 - cy * layout.height / HEIGHT) / (sy * layout.firework_scale))**2)
+          for y in range(height)], opacity, tint)
         for cx, cy, sx, sy, opacity, tint in clouds
     ]
-    for y in range(SOURCE_H):
+    for y in range(height):
         layers = [(horizontal, vertical[y] * amount, tint)
                   for horizontal, vertical, amount, tint in kernels]
         coarse, medium, fine = [field[y] for field in noise]
@@ -125,15 +155,15 @@ def make_sky(raster):
 
 
 def mask(raster, text, x, baseline, size):
-    raster.rect(0, 0, 1080, 1920, "#000000")
+    raster.rect(0, 0, WIDTH, raster.height, "#000000")
     raster.text(text, x, baseline, size, "#FFFFFF", bold=True)
     return bytes(raster.pixels[2::4])
 
 
-def grid_mask(source):
+def grid_mask(source, rows):
     """Cobertura por célula usada apenas para a tipografia pequena em ASCII."""
     coverage = []
-    for row in range(ROWS):
+    for row in range(rows):
         for col in range(COLS):
             start = row * 4 * SOURCE_W + col * 3
             strength = sum(source[start + dy * SOURCE_W + dx]
@@ -145,12 +175,13 @@ def grid_mask(source):
 class Exposure:
     """O ano funciona como um relevo de luz dentro da cena raster."""
 
-    def __init__(self, raster):
-        year_size = 357
-        year_x = (1080 - 4 * raster.advance(year_size)) / 2
-        year = mask(raster, "2027", year_x, 1083, year_size)
+    def __init__(self, raster, layout):
+        year_size = layout.year_size
+        year_x = (WIDTH - 4 * raster.advance(year_size)) / 2
+        year = mask(raster, "2027", year_x, layout.year_baseline, year_size)
         self.year = []
-        for y in range(250, 367):
+        self.year_top = layout.year_baseline // 3 - round(111 * year_size / REELS.year_size)
+        for y in range(self.year_top, layout.year_baseline // 3 + 6):
             for x in range(29, 331):
                 i = y * SOURCE_W + x
                 strength = year[i] / 255
@@ -160,12 +191,12 @@ class Exposure:
                     self.year.append((i * 4, x, y, strength, rim))
 
         text, size = "Hello,", 78
-        x = (1080 - len(text) * raster.advance(size)) / 2
-        caption = grid_mask(mask(raster, text, x, 752, size))
+        x = (WIDTH - len(text) * raster.advance(size)) / 2
+        caption = grid_mask(mask(raster, text, x, layout.hello_baseline, size), layout.rows)
 
         rng = Random(2041)
-        self.grain = [rng.random() for _ in range(SOURCE_W * SOURCE_H)]
-        self.veins = atmosphere_noise(731, 19)
+        self.grain = [rng.random() for _ in range(SOURCE_W * layout.raster_height)]
+        self.veins = atmosphere_noise(731, 19, layout.raster_height)
         self.caption_cells = [(index, coverage) for index, coverage in enumerate(caption)
                               if coverage > 0]
 
@@ -173,7 +204,7 @@ class Exposure:
         if time < 6.44:
             return
         for i, x, y, body, rim in self.year:
-            phase = 6.44 + x * 0.0038 + (y - 250) * 0.0022
+            phase = 6.44 + x * 0.0038 + (y - self.year_top) * 0.0022
             painted = smooth(phase, phase + 0.75, time)
             if painted == 0:
                 continue
@@ -181,7 +212,7 @@ class Exposure:
             vein = self.veins[y][x]
             light = body * (0.45 + grit * 0.17 + vein * 0.44) + rim * 0.43
             # Faixas de tom dão volume aos traços expostos.
-            angle = (y - 250) / 117
+            angle = (y - self.year_top) / 117
             red = min(255, int(pixels[i + 2] * 0.81 + light * (197 + angle * 43)))
             green = min(255, int(pixels[i + 1] * 0.76 + light * (170 - angle * 42)))
             blue = min(255, int(pixels[i] * 0.82 + light * (241 - angle * 38)))
@@ -210,19 +241,23 @@ class Exposure:
 class FireworkField:
     """Explosões modeladas por arrasto, gravidade e trilhas de emissão."""
 
-    def __init__(self):
+    def __init__(self, layout):
+        self.height = layout.height
+        self.scale = layout.firework_scale
         rng = Random(22107)
         self.shells = []
         colors = tuple(tuple(int(code[i:i + 2], 16) / 255 for i in (1, 3, 5))
                        for code in FIRE_COLORS)
         for number, (start, x, y, radius, power, count) in enumerate(SHELLS):
+            if layout.shell_heights:
+                y = layout.shell_heights[number]
             trajectories = []
             rotation = rng.uniform(0, 2 * pi)
             for ray in range(count):
                 outer = ray < count * 0.69
                 section = ray / (count * 0.69) if outer else (ray - count * 0.69) / (count * 0.31)
                 angle = rotation + section * 2 * pi + rng.uniform(-0.055, 0.055)
-                speed = radius * rng.uniform(0.64, 1.55) * (1 if outer else 0.52)
+                speed = radius * rng.uniform(0.64, 1.55) * (1 if outer else 0.52) * self.scale
                 vx, vy = cos(angle) * speed, sin(angle) * speed * (0.86 + number % 3 * 0.07)
                 tint = colors[(number + rng.choice((0, 0, 1, 2, 3, 5))) % len(colors)]
                 life = rng.uniform(0.69, 1.75) * (1 if outer else 0.77)
@@ -233,11 +268,10 @@ class FireworkField:
                 trajectories.append((vx, vy, tint, life, thickness, drag, flicker, tail))
             self.shells.append((start, x, y, power, trajectories))
 
-    @staticmethod
-    def _position(x, y, vx, vy, drag, time):
+    def _position(self, x, y, vx, vy, drag, time):
         motion = -expm1(-drag * time) / drag
-        return Point(x + vx * motion + 19 * time * time,
-                     1920 - (y + vy * motion + 145 * time * time))
+        return Point(x + vx * motion + 19 * time * time * self.scale,
+                     self.height - (y + vy * motion + 145 * time * time * self.scale))
 
     def draw(self, raster, time):
         raster.additive(True)
@@ -245,21 +279,21 @@ class FireworkField:
             age = time - start
             if -0.36 <= age < 0:
                 fall = (-age / 0.36)**1.32
-                top = y + fall * 320
-                head = (Point * 2)(Point(x + fall * 43, 1920 - top),
-                                    Point(x + fall * 43 + 3, 1920 - top - 40))
+                top = y + fall * 320 * self.scale
+                head = (Point * 2)(Point(x + fall * 43, self.height - top),
+                                    Point(x + fall * 43 + 3, self.height - top - 40))
                 raster.segments(head, 2.8, (0.91, 0.72, 0.96), power * 0.72)
                 continue
             if not 0 <= age < 2.05:
                 continue
             core = (1 - smooth(0.00, 0.27, age)) * power
             if core > 0:
-                raster.haze(x, y, 83 + age * 90, PINK, core * 0.44)
-                raster.haze(x, y, 24 + age * 100, LILAC, core * 0.55)
+                raster.haze(x, y, (83 + age * 90) * self.scale, PINK, core * 0.44)
+                raster.haze(x, y, (24 + age * 100) * self.scale, LILAC, core * 0.55)
             flash = (1 - smooth(0.03, 0.31, age)) * power
             bloom = 0.22 * smooth(0.06, 0.31, age) * (1 - smooth(0.45, 1.5, age))
             if flash + bloom > 0.01:
-                raster.haze(x + age * 10, y + age * 55, 185 + age * 65,
+                raster.haze(x + age * 10, y + age * 55, (185 + age * 65) * self.scale,
                             VIOLET if power > 0.7 else MAGENTA, flash * 0.27 + bloom * 1.2)
             for vx, vy, tint, life, width, drag, flicker, tail in rays:
                 if age > life + tail:
@@ -286,13 +320,15 @@ class FireworkField:
 class AsciiProjection:
     """Cada célula preserva a cor amostrada e recebe um glifo pela luminância."""
 
-    def __init__(self, canvas, signature_width):
+    def __init__(self, canvas, signature_width, layout):
         self.canvas = canvas
         size = 16
         self.font, glyphs = canvas._font(size, True)
         self.ramp = [(ct.c_uint16 * 1)(glyphs[ord(char) - 32]) for char in RAMP]
         self.cells = []
-        for row in range(ROWS):
+        reveal_center = 965 * layout.height / HEIGHT
+        reveal_radius = 1180 * layout.height / HEIGHT
+        for row in range(layout.rows):
             for col in range(COLS):
                 x = col * CELL_W
                 y = row * CELL_H
@@ -300,11 +336,11 @@ class AsciiProjection:
                 offsets = tuple(start + dy * SOURCE_W * 4 + dx * 4
                                 for dy in range(4) for dx in range(3))
                 glyph = Point(x + (CELL_W - canvas.advance(size)) / 2,
-                              1920 - y - CELL_H * 0.84)
-                arrival = ((x - 540) / 760)**2 + ((y - 965) / 1180)**2
+                              layout.height - y - CELL_H * 0.84)
+                arrival = ((x - 540) / 760)**2 + ((y - reveal_center) / reveal_radius)**2
                 # A área central fica livre, com uma transição suave só na borda externa.
                 horizontal = abs(x + CELL_W / 2 - 540)
-                vertical = abs(y + CELL_H / 2 - (SIGNATURE_BASELINE - 13))
+                vertical = abs(y + CELL_H / 2 - (layout.signature_baseline - 13))
                 half_width = signature_width / 2 + 30
                 keep_clear = (1 - smooth(half_width, half_width + 54, horizontal)) * (
                     1 - smooth(39, 70, vertical))
@@ -353,11 +389,11 @@ class AsciiProjection:
 
 
 class Scene:
-    def __init__(self):
-        self.raster = Raster()
-        self.sky = make_sky(self.raster)
-        self.exposure = Exposure(self.raster)
-        self.fireworks = FireworkField()
+    def __init__(self, layout):
+        self.raster = Raster(layout)
+        self.sky = make_sky(self.raster, layout)
+        self.exposure = Exposure(self.raster, layout)
+        self.fireworks = FireworkField(layout)
 
     def close(self):
         self.raster.close()

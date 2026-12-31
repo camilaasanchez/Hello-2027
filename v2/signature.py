@@ -3,8 +3,7 @@
 import ctypes as ct
 
 from animation import Point, Size, bind, rgb_values
-from config import HEIGHT, LILAC, WIDTH
-from scene import SIGNATURE_BASELINE
+from config import LILAC, WIDTH
 
 TEXT = "@techwithcamila"
 SIZE = 42
@@ -48,7 +47,7 @@ def load_semibold(core_text, cf):
 
 
 class Signature:
-    def __init__(self, canvas):
+    def __init__(self, canvas, baseline):
         self.canvas = canvas
         core_text = ct.CDLL("/System/Library/Frameworks/CoreText.framework/CoreText")
         cf = ct.CDLL("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")
@@ -66,7 +65,7 @@ class Signature:
         positions = []
         x = (WIDTH - self.width) / 2
         for advance in advances:
-            positions.append(Point(x, HEIGHT - SIGNATURE_BASELINE))
+            positions.append(Point(x, canvas.height - baseline))
             x += advance.width
         self.positions = (Point * length)(*positions)
 
