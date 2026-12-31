@@ -13,11 +13,10 @@ sys.path.insert(0, str(ROOT))
 
 from animation import Animation as Editor, Canvas, bind
 from config import BACKGROUND, FPS, FRAME_COUNT, PREVIEW_SCALE, RenderSize, smooth
-from main import build_encoder
+from main import OUTPUT, build_encoder
 from scene import AsciiProjection, FULL_SCENE, SCENE_AT, SIGNATURE_AT, Scene
 from signature import Signature
 
-OUTPUT = ROOT / "output"
 KEY_TIMES = (2.4, 5.12, 6.20, 6.75, 7.45, 8.35, 9.16, 9.90)
 
 
@@ -113,6 +112,7 @@ def main():
 
     with TemporaryDirectory(prefix="hello-2027-v2-") as scratch:
         encoder = build_encoder(Path(scratch))
+        OUTPUT.mkdir(exist_ok=True)
         for mode, scale, filename in (
             ("preview", PREVIEW_SCALE, "hello-2027-v2-assinatura-preview.mp4"),
             ("final", 1, "hello-2027-v2-assinatura.mp4"),
